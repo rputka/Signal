@@ -1,93 +1,108 @@
 # Signal
 
-Signal is a general-purpose dataset analysis application built with React, Vite, React Router, and Parse (Back4App).
+Upload a dataset, describe what you want to see, and Signal draws it.
+
+Signal works with any structured data. AI chooses the chart, and Signal calculates every number from your rows.
+
+![Signal's workspace: a conversation on the left and a chart on the right](docs/screenshot.png)
 
 ## Team Members
 
 - Zenidene El Farissi - Student A
 - Ryan Putka - Student B
 
-## Project
-
-Signal lets users explore structured datasets without tying the app to one domain. Every dataset is stored as one `Dataset` (metadata) plus many `DataRecord`s (rows with a generic `values` object), so finance, sports, manufacturing or survey data all fit the same model.
-
-The current demo seeds a sample finance dataset, but nothing in the code or schema is finance-specific.
-
 ## Running Locally
+
+You need Node 22 or newer.
 
 ```bash
 npm install
-cp .env.example .env.local   # then fill in your Back4App keys
+cp .env.example .env.local   # then fill in the keys
 npm run dev
 ```
 
-On first run the dataset list is empty. Click **Add sample dataset** to seed the demo data into Parse; the app then routes to it.
+Open the address Vite prints. `npm run dev` starts the website and the Express server together.
 
-Other scripts: `npm run build`, `npm run lint`, `npm run preview`.
+| Key in `.env.local` | Where it comes from | Who can see it |
+|---|---|---|
+| `VITE_PARSE_APP_ID`, `VITE_PARSE_JS_KEY` | Back4App > App Settings > Security & Keys | The browser (these are public keys) |
+| `OPENAI_API_KEY` | platform.openai.com > API keys | Only the Express server |
+| `OPENAI_MODEL` (optional) | Any OpenAI model with Structured Outputs | Only the Express server |
 
-## Feature 4: Routing & Parse
+Other scripts: `npm test`, `npm run lint`, `npm run build`, and `npm start` to serve the built app.
 
-Feature 4 upgrades Signal from the Feature 3 Preact/JSON prototype in CodeSandbox to a local React + Vite app backed by Parse.
+## Feature 6: Uploads and AI Charts (Student A)
 
-### Routes
+| User story | Where to see it | Main code |
+|---|---|---|
+| Upload a CSV or JSON dataset | Projects page, upload button or drag and drop | `fileImportService.js` |
+| Detect columns, types and numeric fields | Data tab | `columnTypeService.js` |
+| Save a dataset to your account | Happens on upload; listed on Projects and Account | `datasetSaveService.js`, `models/` |
+| Reopen a dataset and continue | Click a project | `useWorkspace.js` |
+| Describe a chart in plain English | Message box | `server/chartAi.js`, `chartDataService.js` |
+| Get recommended charts | Ideas tab, or ask "What's worth seeing?" | `server/chartAi.js` |
 
-Routing is initialized in `src/main.jsx` (`BrowserRouter`) and defined in `src/App.jsx` (`Routes`).
+### Try it
+
+1. Log in and click **Try it with Seattle weather**.
+2. Ask for "every day's high and low", then "only show 2015".
+3. Open **Ideas** and click **Recommend charts**.
+4. Save a chart, refresh the page, and it is still there.
+
+### Design decisions
+
+- **The AI picks the chart, the app does the math.** OpenAI returns a small chart definition, not numbers or code. Signal checks it against the real columns and calculates the points itself, so the AI can't invent a value.
+- **OpenAI never gets the full dataset.** It gets column names, types, ranges, example values and 5 sample rows.
+- **The key stays on the server.** Anything in a `VITE_` variable ends up in the browser, so OpenAI is only called from Express, and only for logged-in users.
+- **Strict types.** A column is a number only if every filled cell is one. One stray label keeps it as text, with a note saying why, so a bad value never becomes zero.
+- **All or nothing saves.** If saving the rows fails partway, the dataset is removed.
+
+### Limits
+
+- 2,000 rows, 100 columns and 5 MB per file
+- Dates written with slashes are read as month/day/year
+- If both the save and its cleanup fail, the Account page can remove what is left
+
+## Routes
 
 | Path | Page | Purpose |
 |---|---|---|
-| `/login` | `AuthLogin` | Login form (public only) |
-| `/register` | `AuthRegister` | Registration form (public only) |
-| `/` | `DatasetListPage` | Lists all Datasets from Parse; seeds the sample dataset |
-| `/datasets/:datasetId` | `DatasetAnalysisPage` | Loads one Dataset and its DataRecords; analysis UI |
-| `/about` | `AboutPage` | Project and team info |
-| `*` | `NotFoundPage` | Fallback for unknown URLs |
+| `/login`, `/register` | `AuthLogin`, `AuthRegister` | Public only |
+| `/` | `DatasetListPage` | Upload a file or open a project |
+| `/datasets/:datasetId` | `DatasetAnalysisPage` | Conversation and workspace |
+| `/account` | `AccountPage` | Saved projects, delete, log out |
+| `/about` | `AboutPage` | Project and team |
+| `*` | `NotFoundPage` | Unknown addresses |
 
-`DatasetCard` links route from `/` to `/datasets/:datasetId`; the navigation bar links to `/` and `/about`. Every route except `/login` and `/register` is wrapped in `ProtectedRoute`, which redirects logged-out visitors to `/login`, including when a protected URL is typed directly into the address bar. `/login` and `/register` are wrapped in `PublicRoute`, which sends an already logged-in user to `/`. Register, login, logout and the current user all live in `src/services/AuthService.js`.
+`ProtectedRoute` sends logged-out visitors to `/login`, and `PublicRoute` sends logged-in users away from it.
 
-### Data Model
-
-- **Dataset**: name, description, fileName, columns, columnTypes, rowCount
-- **DataRecord**: `dataset` (Pointer to Dataset), rowIndex, values (Object)
-- One Dataset has many DataRecords (pointer stored on the "many" side)
-
-See [docs/uml.md](docs/uml.md) for the UML diagram and [docs/component-tree.md](docs/component-tree.md) for the component tree.
-
-### Architecture
+## Architecture
 
 ```
+server/            Express: session check, OpenAI request, answer checking
+shared/            Chart definition rules used by both the server and the browser
 src/
-  config/parse.js                  Parse initialization (env vars)
-  models/DatasetModel.js           All Dataset queries
-  models/DataRecordModel.js        All DataRecord queries
-  services/dataAnalysisService.js  Pure analysis helpers (no Parse)
-  services/sampleDatasetService.js Seeds the demo dataset via the models
-  pages/                           One component per route
-  components/analytics/            Dashboard building blocks
-  components/datasets/             DatasetCard
-  components/layout/               Navigation, StatusMessage
-  data/financeSample.json          Demo rows (illustrative values)
+  config/          Parse setup
+  models/          Every Parse query
+  services/        Importing, types, chart math, AI calls (no React)
+  hooks/           Upload and workspace state
+  components/      auth, chat, charts, datasets, layout
+  pages/           One component per route
+tests/             Importing, chart math and the server
 ```
 
-All Parse queries live in `src/models`. Pages call model functions inside `useEffect`, track loading and error state, and pass plain data down to stateless components.
+See [docs/uml.md](docs/uml.md) for the data model and [docs/component-tree.md](docs/component-tree.md) for the component tree and request flow.
 
-## Student A Responsibilities (Feature 4)
+## Earlier features
 
-- UML diagram
-- Parse initialization
-- Dataset and DataRecord Parse models
+- **Feature 5:** Parse authentication and protected routes
+- **Feature 4:** React, Vite, React Router and the Parse models. Student A: UML diagram, Parse setup and models. Student B: Vite, routing and component tree
+- **Feature 3:** Preact prototype
 
-## Student B Responsibilities (Feature 4)
+## Credits
 
-- Vite build system
-- React Router routing
-- Component tree diagram
-
-## Future Work
-
-- Upload custom CSV/JSON datasets
-- More analysis methods (correlation, grouping)
-- Charts and visualizations
-- AI-assisted dataset questions and analysis
+- Login photo by [Johannes Plenio on Pexels](https://www.pexels.com/photo/fog-over-a-mountain-with-green-trees-5735480/)
+- Seattle weather sample from [vega-datasets](https://github.com/vega/vega-datasets)
 
 ## GitHub Link
 

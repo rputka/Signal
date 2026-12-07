@@ -1,26 +1,39 @@
 # Signal Data Model (UML)
 
 Signal stores **any** structured dataset with two generic Parse classes.
-Finance is only the seeded sample; the classes contain no finance fields.
+Each Dataset belongs to one Parse `User`. Its conversation and charts are stored
+with it, so reopening a dataset continues where the user left off.
 
 ```mermaid
 classDiagram
   direction LR
 
+  class User {
+    +String objectId
+    +String username
+    +String email
+  }
+
   class Dataset {
     +String objectId
+    +Pointer~User~ owner
+    +ACL ACL
     +String name
     +String description
     +String fileName
     +Array~String~ columns
     +Object columnTypes
     +Number rowCount
+    +Array~Message~ messages
+    +Array~Chart~ charts
+    +Object preview
     +Date createdAt
     +Date updatedAt
   }
 
   class DataRecord {
     +String objectId
+    +ACL ACL
     +Pointer~Dataset~ dataset
     +Number rowIndex
     +Object values
@@ -28,6 +41,7 @@ classDiagram
     +Date updatedAt
   }
 
+  User "1" <-- "0..*" Dataset : owner (Pointer)
   Dataset "1" <-- "0..*" DataRecord : dataset (Pointer)
 ```
 
@@ -44,6 +58,14 @@ classDiagram
   so the pointer goes on the child. A many-to-many `Relation` is not needed
   because a row never belongs to more than one dataset.
 
+- **User to Dataset** is also one-to-many, with the pointer on `Dataset.owner`.
+- **Privacy:** every Dataset and DataRecord has an ACL that lets only its owner
+  read or change it. Parse enforces this on the server, so it holds even if
+  someone skips the app and calls the API.
+- **Why messages and charts are arrays:** they are small, belong to exactly one
+  dataset, and are always loaded with it. A chart is only a definition (type,
+  columns, calculation), never a copy of the data.
+
 ## Field notes
 
 | Class | Field | Type | Purpose |
@@ -52,8 +74,12 @@ classDiagram
 | Dataset | description | String | Short summary |
 | Dataset | fileName | String | Original source file |
 | Dataset | columns | Array | Column names in display order |
-| Dataset | columnTypes | Object | `{ column: "number" \| "string" }` |
+| Dataset | columnTypes | Object | `{ column: "number" \| "date" \| "string" }` |
 | Dataset | rowCount | Number | Number of DataRecords |
+| Dataset | owner | Pointer&lt;User&gt; | Account the dataset is saved to |
+| Dataset | messages | Array | The conversation (last 80 messages) |
+| Dataset | charts | Array | Chart definitions, each with `saved: true \| false` |
+| Dataset | preview | Object | A small set of points for the Projects page picture |
 | DataRecord | dataset | Pointer&lt;Dataset&gt; | Owning dataset |
 | DataRecord | rowIndex | Number | Original row order |
 | DataRecord | values | Object | The row's cells, any keys |

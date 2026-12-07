@@ -5,7 +5,7 @@ import { StatusMessage } from "../layout/StatusMessage.jsx";
 
 // Shared email/password form for both login and registration. The page passes
 // in the AuthService call to run, so this component holds no auth logic.
-export default function AuthForm({ title, onSubmit, passwordAutoComplete }) {
+export default function AuthForm({ title, submitLabel, onSubmit, passwordAutoComplete }) {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -30,8 +30,8 @@ export default function AuthForm({ title, onSubmit, passwordAutoComplete }) {
     <form className="auth-form" onSubmit={handleSubmit}>
       <h1>{title}</h1>
 
-      <label className="field-group">
-        <span className="field-label">Email</span>
+      <label className="field">
+        Email
         <input
           type="email"
           autoComplete="email"
@@ -41,8 +41,8 @@ export default function AuthForm({ title, onSubmit, passwordAutoComplete }) {
         />
       </label>
 
-      <label className="field-group">
-        <span className="field-label">Password</span>
+      <label className="field">
+        Password
         <input
           type="password"
           autoComplete={passwordAutoComplete}
@@ -55,8 +55,8 @@ export default function AuthForm({ title, onSubmit, passwordAutoComplete }) {
       {error && <StatusMessage type="error">{error}</StatusMessage>}
 
       {/* Disabled while the request runs so a double click can't submit twice. */}
-      <button type="submit" className="auth-submit" disabled={isSubmitting}>
-        {isSubmitting ? "Please wait..." : title}
+      <button type="submit" className="button button-primary" disabled={isSubmitting}>
+        {isSubmitting ? "One moment..." : submitLabel}
       </button>
     </form>
   );

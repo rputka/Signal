@@ -25,17 +25,24 @@ function toPlainDataset(dataset) {
     columns: dataset.get("columns") || [],
     columnTypes: dataset.get("columnTypes") || {},
     rowCount: dataset.get("rowCount") || 0,
+    charts: dataset.get("charts") || [],
+    messages: dataset.get("messages") || [],
+    preview: dataset.get("preview") || null,
+    isMine: Boolean(dataset.get("owner")) && dataset.get("owner").id === Parse.User.current()?.id,
     createdAt: dataset.createdAt,
     updatedAt: dataset.updatedAt,
   };
 }
 
-// READ: every dataset, newest first.
+// READ: every dataset in the logged-in user's account, most recent first. The
+// ACL set in createDataset() also stops other users from reading them.
 export async function getAllDatasets() {
   assertParseConfigured();
 
   const query = new Parse.Query(Dataset);
-  query.descending("createdAt");
+  query.equalTo("owner", Parse.User.current());
+  query.descending("updatedAt");
+  query.limit(1000);
 
   const results = await query.find();
   return results.map(toPlainDataset);
@@ -51,8 +58,13 @@ export async function getDatasetById(datasetId) {
   return toPlainDataset(dataset);
 }
 
-// CREATE: saves dataset metadata and returns the saved Parse object, which
-// DataRecordModel needs so each record can point to it.
+// Only the given user can read or change the object.
+export function privateTo(user) {
+  return new Parse.ACL(user);
+}
+
+// CREATE: saves dataset metadata to the logged-in user's account. Returns the
+// saved Parse object, which DataRecordModel needs so each record can point to it.
 export async function createDataset({
   name,
   description,
@@ -60,17 +72,27 @@ export async function createDataset({
   columns,
   columnTypes,
   rowCount,
+  messages,
+  preview,
 }) {
   assertParseConfigured();
 
+  const owner = Parse.User.current();
+  if (!owner) throw new Error("Log in to save a dataset.");
+
   const dataset = new Dataset();
 
+  dataset.set("owner", owner);
+  dataset.setACL(privateTo(owner));
   dataset.set("name", name);
   dataset.set("description", description);
   dataset.set("fileName", fileName);
   dataset.set("columns", columns);
   dataset.set("columnTypes", columnTypes);
   dataset.set("rowCount", rowCount);
+  dataset.set("messages", messages || []);
+  dataset.set("charts", []);
+  if (preview) dataset.set("preview", preview);
 
   return dataset.save();
 }
@@ -81,5 +103,19 @@ export function datasetPointer(datasetId) {
   return Dataset.createWithoutData(datasetId);
 }
 
-// TODO (future work): updateDataset() for renaming, and deleteDataset() that
-// also removes the dataset's DataRecords once uploads are supported.
+// UPDATE: saves the conversation and its charts, so reopening a dataset picks up
+// where the user left off. They belong to exactly one dataset and are small (a
+// chart is only a definition), so they are arrays here, not their own classes.
+export async function saveWorkspace(datasetId, { messages, charts, preview }) {
+  const changes = { messages, charts };
+  if (preview) changes.preview = preview;
+  return datasetPointer(datasetId).save(changes);
+}
+
+// DELETE: the Dataset itself. Use deleteDataset() in datasetSaveService to
+// remove its rows as well.
+export async function deleteDatasetOnly(datasetId) {
+  return datasetPointer(datasetId).destroy();
+}
+
+// TODO (future work): updateDataset() for renaming.

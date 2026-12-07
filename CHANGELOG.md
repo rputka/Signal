@@ -2,6 +2,31 @@
 
 All notable changes to Signal are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-07
+
+### Added
+- Upload a CSV or JSON file by button or drag and drop, parsed with Papa Parse, with clear errors for files that can't be read
+- Automatic column detection: number, date or text. Handles currency, percentages, blanks and IDs with leading zeros
+- Datasets are saved to the logged-in user's account with an owner and a private ACL
+- Reopening a dataset restores its rows, conversation and charts
+- Plain-English chart requests answered by OpenAI, including follow-ups such as "only show 2015"
+- AI chart recommendations based on the dataset's structure and contents
+- Bar, line, range, pie, scatter and histogram charts drawn with Recharts
+- Express server (`server/`) that keeps the OpenAI key private, requires a valid Parse session and checks every AI answer against the real columns
+- Account page to open or delete saved datasets
+- Seattle weather sample file
+- Automated tests (`npm test`)
+
+### Changed
+- New design: conversation on the left, workspace on the right
+- `npm run dev` starts both Vite and the Express server
+- Column statistics moved to the Data tab
+- The dataset list shows only the logged-in user's datasets
+- Datasets can have up to 2,000 rows, loaded page by page
+
+### Removed
+- Seeded finance sample. The sample is now an ordinary CSV that goes through the same upload steps
+
 ## [0.3.0] - 2026-11-06
 
 ### Added

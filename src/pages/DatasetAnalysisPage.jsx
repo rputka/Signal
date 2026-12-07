@@ -1,58 +1,51 @@
-import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { getDatasetById } from "../models/DatasetModel";
 import { getRecordsForDataset } from "../models/DataRecordModel";
-import {
-  getColumns,
-  getNumericColumns,
-  summarizeColumn,
-  formatColumnName,
-  formatNumber,
-} from "../services/dataAnalysisService";
+import { getColumns, getColumnTypes } from "../services/dataAnalysisService";
+import { count } from "../services/conversationService";
+import { useDatasetUpload } from "../hooks/useDatasetUpload";
+import { useWorkspace } from "../hooks/useWorkspace";
 
-import { DashboardHeader } from "../components/analytics/DashboardHeader.jsx";
-import { DatasetSummary } from "../components/analytics/DatasetSummary.jsx";
-import { ColumnSelector } from "../components/analytics/ColumnSelector.jsx";
-import { AnalysisQuestion } from "../components/analytics/AnalysisQuestion.jsx";
-import { DatasetPreview } from "../components/analytics/DatasetPreview.jsx";
+import { Composer } from "../components/chat/Composer.jsx";
+import { Conversation } from "../components/chat/Conversation.jsx";
+import { ChartView, IdeasView, SavedView } from "../components/charts/ChartViews.jsx";
+import { DataView } from "../components/datasets/DataView.jsx";
+import { Header } from "../components/layout/Header.jsx";
+import { Icon } from "../components/layout/Icon.jsx";
 import { StatusMessage } from "../components/layout/StatusMessage.jsx";
 
-// Route "/datasets/:datasetId". Keying the inner view by the id gives each
-// dataset a fresh state, so moving between datasets never shows stale rows.
+const RECOMMEND = "What's worth seeing?";
+
+const TABS = [
+  ["chart", "Chart", "chart"],
+  ["ideas", "Ideas", "ideas"],
+  ["saved", "Saved", "save"],
+  ["data", "Data", "table"],
+];
+
+// Route "/datasets/:datasetId". Keying the loader by the id gives each dataset a
+// fresh state, so moving between datasets never shows stale rows.
 export default function DatasetAnalysisPage() {
   const { datasetId } = useParams();
-  return <DatasetAnalysisView key={datasetId} datasetId={datasetId} />;
+  return <DatasetLoader key={datasetId} datasetId={datasetId} />;
 }
 
-// Stateful parent: loads one Dataset and its DataRecords from Parse, then
-// passes plain data down to the stateless analytics components.
-function DatasetAnalysisView({ datasetId }) {
-  const [dataset, setDataset] = useState(null);
-  const [rows, setRows] = useState([]);
-  const [isLoaded, setIsLoaded] = useState(false);
+// Loads one Dataset and its DataRecords from Parse at the same time.
+function DatasetLoader({ datasetId }) {
+  const [loaded, setLoaded] = useState(null);
   const [error, setError] = useState("");
 
-  // User interaction state.
-  const [selectedColumn, setSelectedColumn] = useState("");
-  const [question, setQuestion] = useState("");
-  const [analysisResult, setAnalysisResult] = useState(null);
-
-  // Loads the dataset metadata and its records in parallel.
   useEffect(() => {
     let ignore = false;
 
     Promise.all([getDatasetById(datasetId), getRecordsForDataset(datasetId)])
-      .then(([datasetResult, recordResults]) => {
-        if (ignore) return;
-        setDataset(datasetResult);
-        setRows(recordResults);
+      .then(([dataset, rows]) => {
+        if (!ignore) setLoaded({ dataset, rows });
       })
       .catch((err) => {
         if (!ignore) setError(err.message || "This dataset could not be loaded.");
-      })
-      .finally(() => {
-        if (!ignore) setIsLoaded(true);
       });
 
     return () => {
@@ -60,97 +53,116 @@ function DatasetAnalysisView({ datasetId }) {
     };
   }, [datasetId]);
 
-  // Columns are always derived from the loaded rows, never hardcoded.
-  const columns = dataset?.columns?.length ? dataset.columns : getColumns(rows);
-  const numericColumns = getNumericColumns(rows);
-
-  // Default to the first numeric column until the user picks one.
-  const activeColumn = numericColumns.includes(selectedColumn)
-    ? selectedColumn
-    : numericColumns[0] || "";
-
-  // Event from ColumnSelector.
-  function handleColumnChange(column) {
-    setSelectedColumn(column);
-    setAnalysisResult(null);
-  }
-
-  // Event from AnalysisQuestion: computes stats for the chosen column.
-  function handleAnalyze(event) {
-    event.preventDefault();
-
-    if (rows.length === 0 || !activeColumn) {
-      return;
-    }
-
-    const summary = summarizeColumn(rows, activeColumn);
-
-    setAnalysisResult({
-      headline: `Average ${formatColumnName(activeColumn)}: ${formatNumber(summary.average)}`,
-      stats: [
-        { label: "Min", value: formatNumber(summary.min) },
-        { label: "Max", value: formatNumber(summary.max) },
-        { label: "Total", value: formatNumber(summary.total) },
-        { label: "Values", value: summary.count },
-      ],
-      question: question.trim(),
-    });
-  }
+  if (loaded) return <Workspace {...loaded} />;
 
   return (
-    <>
-      <DashboardHeader
-        eyebrow="DATASET"
-        title={dataset ? dataset.name : error ? "Dataset not found" : "Loading dataset"}
-        subtitle={dataset?.fileName ? `Source file: ${dataset.fileName}` : ""}
-        ready={isLoaded && !error}
-        status={isLoaded ? (error ? "Unavailable" : `${rows.length} records ready`) : "Loading data"}
-      />
-
-      {!isLoaded && <StatusMessage>Loading records from Parse...</StatusMessage>}
-
-      {error && (
-        <StatusMessage type="error">
-          {error} <Link to="/">Back to datasets</Link>
-        </StatusMessage>
-      )}
-
-      {isLoaded && !error && (
-        <section className="dashboard-layout">
-          <DatasetSummary
-            rows={rows}
-            columns={columns}
-            numericColumns={numericColumns}
-            description={dataset.description}
-          />
-
-          <section className="analysis-panel">
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">EXPLORE</p>
-                <h2>Ask something about the data</h2>
-              </div>
-
-              <span className="panel-number">01</span>
-            </div>
-
-            <ColumnSelector
-              columns={numericColumns}
-              selectedColumn={activeColumn}
-              onColumnChange={handleColumnChange}
-            />
-
-            <AnalysisQuestion
-              question={question}
-              onQuestionChange={setQuestion}
-              onAnalyze={handleAnalyze}
-              result={analysisResult}
-            />
-          </section>
-
-          <DatasetPreview rows={rows} columns={columns} />
-        </section>
-      )}
-    </>
+    <div className="page">
+      <Header />
+      <main className="sheet">
+        <h1>{error ? "Dataset not found" : "Opening your dataset"}</h1>
+        {error ? (
+          <StatusMessage type="error">
+            {error} <Link to="/">Back to projects</Link>
+          </StatusMessage>
+        ) : (
+          <StatusMessage>Loading rows...</StatusMessage>
+        )}
+      </main>
+    </div>
   );
+}
+
+// Conversation on the left, the work on the right.
+function Workspace({ dataset, rows }) {
+  // Types come from the rows themselves, so they always match what is stored.
+  const columnTypes = useMemo(() => getColumnTypes(rows), [rows]);
+  const columns = useMemo(() => (dataset.columns.length ? dataset.columns : getColumns(rows)), [dataset, rows]);
+
+  const work = useWorkspace({ dataset, rows, columnTypes });
+  const { upload, status, error: uploadError, isUploading } = useDatasetUpload();
+  useFirstRequest(work.send);
+
+  const { view, activeChart } = work;
+  const shared = { rows, columnTypes, onOpenChart: work.openChart, onToggleSave: work.toggleSave };
+
+  return (
+    <div className="workspace">
+      <section className="workspace-chat" aria-label="Conversation">
+        <Header />
+
+        <Conversation
+          messages={work.messages}
+          charts={work.charts}
+          rowLabel={`${count(rows.length, "row")}, ${count(columns.length, "column")}`}
+          isThinking={work.isThinking}
+          error={work.error}
+          openMessageId={work.openMessageId}
+          onOpen={work.openMessage}
+          onSuggest={work.send}
+          onRetry={work.retry}
+        />
+
+        {status && <StatusMessage>{status}</StatusMessage>}
+        {uploadError && <StatusMessage type="error">{uploadError}</StatusMessage>}
+        {work.saveError && <StatusMessage type="error">{work.saveError}</StatusMessage>}
+
+        <Composer
+          placeholder="Describe a chart"
+          disabled={work.isThinking || isUploading}
+          onFile={upload}
+          onSend={work.send}
+        />
+      </section>
+
+      <main className="workspace-main">
+        <div className="toolbar">
+          <div className="tabs" role="tablist" aria-label="Workspace">
+            {TABS.map(([name, label, icon]) => (
+              <button
+                key={name}
+                type="button"
+                role="tab"
+                className="tab"
+                aria-selected={view === name}
+                onClick={() => work.setView(name)}
+              >
+                <Icon name={icon} size={18} />
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {view === "chart" && activeChart && (
+            <button type="button" className="button button-primary" onClick={() => work.toggleSave(activeChart.id)}>
+              <Icon name={activeChart.saved ? "check" : "save"} size={18} />
+              {activeChart.saved ? "Saved" : "Save chart"}
+            </button>
+          )}
+        </div>
+
+        {view === "chart" && <ChartView chart={activeChart} {...shared} />}
+        {view === "ideas" && (
+          <IdeasView charts={work.ideas} isThinking={work.isThinking} onRecommend={() => work.send(RECOMMEND)} {...shared} />
+        )}
+        {view === "saved" && <SavedView charts={work.savedCharts} {...shared} />}
+        {view === "data" && <DataView dataset={dataset} rows={rows} columns={columns} columnTypes={columnTypes} />}
+      </main>
+    </div>
+  );
+}
+
+// Sends what the user typed next to a new file, once, when its page opens.
+function useFirstRequest(send) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const isSent = useRef(false);
+  const firstRequest = location.state?.firstRequest;
+
+  useEffect(() => {
+    if (!firstRequest || isSent.current) return;
+    isSent.current = true;
+    // Cleared so a refresh doesn't ask the same thing again.
+    navigate(location.pathname, { replace: true, state: null });
+    send(firstRequest);
+  }, [firstRequest, location.pathname, navigate, send]);
 }
