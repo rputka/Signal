@@ -3,14 +3,22 @@ import { useMemo, useState } from "react";
 import { buildChartData, formatX, shortNumber } from "../../services/chartDataService";
 import { getColumnValues, summarizeColumn } from "../../services/dataAnalysisService";
 import { count } from "../../services/conversationService";
+import { explainOutlier } from "../../services/outlierService";
+import { Icon } from "../layout/Icon.jsx";
+import { Cell } from "./Cell.jsx";
 
 const VISIBLE_ROWS = 100;
 
 // The Data tab: every column with its detected type and a small picture of its
-// values, then the rows. Picking a number column shows its statistics.
-export function DataView({ dataset, rows, columns, columnTypes }) {
+// values, then the rows. Picking a number column shows its statistics. Rows
+// that don't fit the pattern (see outlierService) are marked, with the reason.
+export function DataView({ dataset, rows, columns, columnTypes, outliers }) {
   const numberColumns = columns.filter((column) => columnTypes[column] === "number");
   const [selected, setSelected] = useState(numberColumns[0] || "");
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
+
+  const flags = useMemo(() => new Map(outliers.rows.map((entry) => [entry.row, entry])), [outliers]);
+  const shown = onlyFlagged ? [...flags.keys()].sort((a, b) => a - b) : rows.map((_, index) => index);
 
   const details = useMemo(
     () => Object.fromEntries(columns.map((column) => [column, describeColumn(rows, column, columnTypes[column])])),
@@ -22,12 +30,19 @@ export function DataView({ dataset, rows, columns, columnTypes }) {
       <div className="view-heading">
         <h1>{dataset.name}</h1>
         <p>
-          {rows.length > VISIBLE_ROWS
-            ? `First ${VISIBLE_ROWS} of ${count(rows.length, "row")}`
-            : count(rows.length, "row")}
-          {dataset.fileName && ` from ${dataset.fileName}`}
+          {shown.length > VISIBLE_ROWS
+            ? `First ${VISIBLE_ROWS} of ${count(shown.length, "row")}`
+            : count(shown.length, "row")}
+          {onlyFlagged ? " that don’t fit the pattern" : dataset.fileName && ` from ${dataset.fileName}`}
         </p>
       </div>
+
+      {outliers.flaggedCount > 0 && (
+        <label className="toggle">
+          <input type="checkbox" checked={onlyFlagged} onChange={(event) => setOnlyFlagged(event.target.checked)} />
+          Only rows that don’t fit ({outliers.flaggedCount.toLocaleString("en-US")})
+        </label>
+      )}
 
       {selected && <ColumnStats summary={summarizeColumn(rows, selected)} />}
 
@@ -35,6 +50,9 @@ export function DataView({ dataset, rows, columns, columnTypes }) {
         <table>
           <thead>
             <tr>
+              <th scope="col" className="row-number">
+                <span className="column-name">Row</span>
+              </th>
               {columns.map((column) => (
                 <th key={column} scope="col" className={column === selected ? "is-selected" : ""}>
                   {columnTypes[column] === "number" ? (
@@ -51,13 +69,28 @@ export function DataView({ dataset, rows, columns, columnTypes }) {
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, VISIBLE_ROWS).map((row, index) => (
-              <tr key={index}>
-                {columns.map((column) => (
-                  <td key={column}>{formatCell(row[column], columnTypes[column])}</td>
-                ))}
-              </tr>
-            ))}
+            {shown.slice(0, VISIBLE_ROWS).map((index) => {
+              const flag = flags.get(index);
+              const flaggedColumns = new Set(flag?.reasons.map((reason) => reason.column));
+              return (
+                <tr key={index} className={flag ? "is-flagged" : ""}>
+                  <th scope="row" className="row-number">
+                    {index + 1}
+                    {flag && (
+                      <span className="flag" title={explainOutlier(flag).join(" ")}>
+                        <Icon name="flag" size={15} />
+                        <span className="visually-hidden">{explainOutlier(flag).join(" ")}</span>
+                      </span>
+                    )}
+                  </th>
+                  {columns.map((column) => (
+                    <td key={column} className={flaggedColumns.has(column) ? "is-unusual" : ""}>
+                      <Cell value={rows[index][column]} type={columnTypes[column]} />
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -124,11 +157,4 @@ function Spark({ bars }) {
       ))}
     </span>
   );
-}
-
-function formatCell(value, type) {
-  if (value === null || value === undefined) return <span className="blank">blank</span>;
-  if (type === "date") return formatX(value);
-  if (type === "number") return value.toLocaleString("en-US", { maximumFractionDigits: 4 });
-  return String(value);
 }

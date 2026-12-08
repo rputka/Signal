@@ -1,6 +1,9 @@
 import express from "express";
 
+import { writeAnswer, writeReport } from "./analystAi.js";
 import { askForCharts } from "./chartAi.js";
+
+const MAX_RESULTS = 12;
 
 /*
  * Signal's backend. It exists for one reason: the OpenAI key must never reach
@@ -17,8 +20,8 @@ export function createApp({ client, model, getUser }) {
     res.json({ ok: true, ai: Boolean(client) });
   });
 
-  app.post("/api/chat", async (req, res) => {
-    // Only logged-in users may spend the team's OpenAI credit.
+  // Only logged-in users may spend the team's OpenAI credit.
+  async function requireAi(req, res, next) {
     const token = (req.get("Authorization") || "").replace(/^Bearer /, "");
     const user = token && (await getUser(token));
     if (!user) return res.status(401).json({ error: "Your session has ended. Log in again." });
@@ -28,11 +31,32 @@ export function createApp({ client, model, getUser }) {
         error: "AI is not set up yet. Add OPENAI_API_KEY to .env.local, then restart the app.",
       });
     }
+    next();
+  }
 
+  const refuse = (res) => res.status(400).json({ error: "That request was missing something. Try again." });
+
+  // Step 1: what to chart and which analyses to run.
+  app.post("/api/chat", requireAi, async (req, res) => {
     const body = readBody(req.body);
-    if (!body) return res.status(400).json({ error: "That request was missing something. Try again." });
-
+    if (!body) return refuse(res);
     return res.json(await askForCharts({ client, model, ...body }));
+  });
+
+  // Step 2: the answer, written from results the browser calculated.
+  app.post("/api/answer", requireAi, async (req, res) => {
+    const body = readBody(req.body);
+    const results = readResults(req.body?.results);
+    if (!body || !results?.length) return refuse(res);
+    return res.json(await writeAnswer({ client, model, ...body, results }));
+  });
+
+  // A report of the key findings, from a standard set of analyses.
+  app.post("/api/report", requireAi, async (req, res) => {
+    const profile = readProfile(req.body?.profile);
+    const results = readResults(req.body?.results);
+    if (!profile || !results?.length) return refuse(res);
+    return res.json(await writeReport({ client, model, profile, results }));
   });
 
   app.use("/api", (_req, res) => {
@@ -56,20 +80,32 @@ function explain(error) {
   if (error.status === 401) return [502, "OpenAI rejected the API key. Check OPENAI_API_KEY in .env.local."];
   if (error.status === 429) return [502, "OpenAI is out of credit or too busy. Check billing, or try again in a minute."];
   if (error.status === 404) return [502, "OpenAI does not offer this model to your key. Check OPENAI_MODEL in .env.local."];
-  return [502, "Signal could not make that chart. Try wording it another way."];
+  return [502, "Signal could not answer that. Try wording it another way."];
+}
+
+function readProfile(profile) {
+  const isValid =
+    Array.isArray(profile?.columns) &&
+    profile.columns.length > 0 &&
+    profile.columns.every((column) => typeof column?.name === "string" && typeof column?.type === "string");
+  return isValid ? profile : null;
+}
+
+// Calculated results: [{ id: "A1", spec: {...}, result: {...} }].
+function readResults(results) {
+  if (!Array.isArray(results) || results.length > MAX_RESULTS) return null;
+  const isValid = results.every(
+    (item) => /^A\d{1,2}$/.test(item?.id) && item.spec && typeof item.spec === "object" && item.result && typeof item.result === "object",
+  );
+  return isValid ? results.map(({ id, spec, result }) => ({ id, spec, result })) : null;
 }
 
 // Keeps only the fields the AI needs, and refuses anything malformed.
 function readBody(body) {
-  const { profile, request, history, currentChart } = body || {};
+  const { request, history, currentChart } = body || {};
+  const profile = readProfile(body?.profile);
 
-  const isValid =
-    typeof request === "string" &&
-    request.trim() &&
-    request.length <= 1000 &&
-    Array.isArray(profile?.columns) &&
-    profile.columns.length > 0 &&
-    profile.columns.every((column) => typeof column?.name === "string" && typeof column?.type === "string");
+  const isValid = typeof request === "string" && request.trim() && request.length <= 1000 && profile;
   if (!isValid) return null;
 
   return {

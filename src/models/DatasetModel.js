@@ -28,6 +28,7 @@ function toPlainDataset(dataset) {
     charts: dataset.get("charts") || [],
     messages: dataset.get("messages") || [],
     preview: dataset.get("preview") || null,
+    report: dataset.get("report") || null,
     isMine: Boolean(dataset.get("owner")) && dataset.get("owner").id === Parse.User.current()?.id,
     createdAt: dataset.createdAt,
     updatedAt: dataset.updatedAt,
@@ -103,11 +104,12 @@ export function datasetPointer(datasetId) {
   return Dataset.createWithoutData(datasetId);
 }
 
-// UPDATE: saves the conversation and its charts, so reopening a dataset picks up
-// where the user left off. They belong to exactly one dataset and are small (a
-// chart is only a definition), so they are arrays here, not their own classes.
-export async function saveWorkspace(datasetId, { messages, charts, preview }) {
-  const changes = { messages, charts };
+// UPDATE: saves the conversation, its charts and the latest report, so
+// reopening a dataset picks up where the user left off. They belong to exactly
+// one dataset and are small (a chart is only a definition), so they are stored
+// here, not in their own classes.
+export async function saveWorkspace(datasetId, { messages, charts, report, preview }) {
+  const changes = { messages, charts, report: report || null };
   if (preview) changes.preview = preview;
   return datasetPointer(datasetId).save(changes);
 }

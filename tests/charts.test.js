@@ -58,6 +58,17 @@ describe("chart math", () => {
     expect(result.points.reduce((total, point) => total + point.s0, 0)).toBe(3);
   });
 
+  it("places a 3D scatter's rows inside the box, one color per group", () => {
+    const result = buildChartData(rows, spec({ type: "scatter3d", x: "amount", y: "low", z: "amount", aggregate: null }), types);
+    expect(result.points).toHaveLength(3);
+    expect(result.points.flatMap((point) => point.position).every((value) => value >= -1 && value <= 1)).toBe(true);
+    expect(result.axes.map((axis) => axis.name)).toEqual(["amount", "low", "amount"]);
+    expect(result.notes.join(" ")).toContain("1 row");
+
+    const grouped = buildChartData(rows, spec({ type: "scatter3d", x: "amount", y: "low", z: "amount", aggregate: null, groupBy: "region" }), types);
+    expect(grouped.series.map((series) => series.label)).toEqual(["North", "South"]);
+  });
+
   it("says when there is nothing to draw", () => {
     const filters = [{ column: "region", operator: "equals", value: "West" }];
     expect(() => buildChartData(rows, spec({ type: "bar", filters }), types)).toThrow("No rows match");
@@ -79,6 +90,8 @@ describe("checking what the AI returns", () => {
   it("accepts good definitions", () => {
     expect(validateChartSpec(spec({ type: "bar" }), types)).toEqual([]);
     expect(validateChartSpec(spec({ type: "range", x: "day", low: "low", aggregate: null }), types)).toEqual([]);
+    const threeD = { type: "scatter3d", x: "amount", y: "low", z: "n", aggregate: null, groupBy: "region" };
+    expect(validateChartSpec(spec(threeD), { ...types, n: "number" })).toEqual([]);
   });
 
   it.each([
@@ -93,6 +106,10 @@ describe("checking what the AI returns", () => {
     [{ type: "bar", limit: 500 }, "limit must be"],
     [{ type: "bar", filters: [{ column: "amount", operator: "gt", value: "lots" }] }, "needs a number"],
     [{ type: "bar", x: "constructor" }, "not a column"],
+    [{ type: "scatter3d", x: "amount", y: "low", z: "region", aggregate: null }, "z must be a number column"],
+    [{ type: "scatter3d", x: "amount", y: "low", z: "low", aggregate: null }, "three different columns"],
+    [{ type: "scatter3d", x: "amount", y: "low", z: "amount", aggregate: null, groupBy: "day" }, "groupBy must be a text column"],
+    [{ type: "scatter", x: "amount", y: "low", z: "amount", aggregate: null }, "z only applies"],
   ])("rejects %j", (changes, problem) => {
     expect(validateChartSpec(spec(changes), types).join(" ")).toContain(problem);
   });

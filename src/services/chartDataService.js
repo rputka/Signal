@@ -30,7 +30,7 @@ export function buildChartData(rows, spec, columnTypes) {
   const kept = applyFilters(rows, spec.filters || [], columnTypes);
   if (kept.length === 0) throw new Error("No rows match this chart's filters.");
 
-  const build = { histogram: buildHistogram, scatter: buildScatter, range: buildRange }[spec.type] || buildSummary;
+  const build = { histogram: buildHistogram, scatter: buildScatter, scatter3d: buildScatter3d, range: buildRange }[spec.type] || buildSummary;
   return { ...build(kept, spec, columnTypes), rowCount: kept.length };
 }
 
@@ -230,6 +230,45 @@ function buildScatter(rows, spec) {
   return { points: series.flatMap((item) => item.points), series, notes };
 }
 
+// One dot per row in three dimensions. Each axis runs from -1 to 1 across its
+// column's range, so columns in very different units share one box.
+function buildScatter3d(rows, spec) {
+  const notes = [];
+  const usable = rows.filter((row) => [spec.x, spec.y, spec.z].every((column) => typeof row[column] === "number"));
+  noteSkipped(notes, rows.length - usable.length, `${spec.x}, ${spec.y} or ${spec.z}`);
+  if (usable.length === 0) throw new Error(`No rows have ${spec.x}, ${spec.y} and ${spec.z}.`);
+
+  const columns = [spec.x, spec.y, spec.z];
+  const ranges = columns.map((column) => {
+    const values = usable.map((row) => row[column]);
+    return [Math.min(...values), Math.max(...values)];
+  });
+  const place = (value, [low, high]) => (high === low ? 0 : ((value - low) / (high - low)) * 2 - 1);
+
+  // The most common groups get their own color, like a 2D scatter.
+  let labels = [`${spec.y} vs ${spec.x} and ${spec.z}`];
+  if (spec.groupBy) {
+    const sizes = new Map();
+    for (const row of usable) sizes.set(labelOf(row[spec.groupBy]), (sizes.get(labelOf(row[spec.groupBy])) || 0) + 1);
+    labels = [...sizes.keys()].sort((a, b) => sizes.get(b) - sizes.get(a));
+    if (labels.length > MAX_SERIES) {
+      notes.push(`Showing the ${MAX_SERIES} most common of ${labels.length} ${spec.groupBy} values.`);
+      labels = labels.slice(0, MAX_SERIES);
+    }
+  }
+  const keyOf = new Map(labels.map((label, index) => [label, `s${index}`]));
+  const series = labels.map((label, index) => ({ key: `s${index}`, label }));
+
+  const points = usable.flatMap((row, index) => {
+    const key = spec.groupBy ? keyOf.get(labelOf(row[spec.groupBy])) : "s0";
+    if (!key) return [];
+    return [{ row: index, key, position: columns.map((column, axis) => place(row[column], ranges[axis])), values: columns.map((column) => row[column]) }];
+  });
+
+  const axes = columns.map((column, axis) => ({ name: column, low: shortNumber(ranges[axis][0]), high: shortNumber(ranges[axis][1]) }));
+  return { points, series, axes, notes };
+}
+
 // One sentence saying exactly what is plotted, built from the spec itself so
 // it always matches the chart.
 export function describeChart(spec) {
@@ -242,6 +281,7 @@ export function describeChart(spec) {
   if (spec.type === "histogram") text = `How often each range of ${spec.x} occurs`;
   else if (spec.type === "range") text = `Each bar runs from ${spec.low} to ${spec.y}, by ${spec.x}${spec.dateUnit ? ` (per ${spec.dateUnit})` : ""}`;
   else if (spec.type === "scatter") text = `${spec.y} against ${spec.x}, one dot per row`;
+  else if (spec.type === "scatter3d") text = `${spec.x}, ${spec.y} and ${spec.z} in 3D, one dot per row`;
   else text = `${valueLabel(spec)} by ${spec.x}${spec.dateUnit ? ` (per ${spec.dateUnit})` : ""}`;
 
   if (spec.groupBy) text += `, split by ${spec.groupBy}`;
@@ -259,7 +299,7 @@ export function describeChart(spec) {
 // "Average close" or "Number of rows".
 export function valueLabel(spec) {
   if (spec.type === "histogram" || spec.aggregate === "count") return "Number of rows";
-  if (spec.type === "scatter" || spec.type === "range") return spec.y;
+  if (spec.type === "scatter" || spec.type === "scatter3d" || spec.type === "range") return spec.y;
   const name = { sum: "Total", average: "Average", median: "Median", min: "Minimum", max: "Maximum" };
   return `${name[spec.aggregate]} ${formatColumnName(spec.y)}`;
 }
@@ -298,15 +338,17 @@ export function describePeak(spec, { peak }) {
 const PREVIEW_POINTS = 160;
 
 export function buildPreview(rows, spec, columnTypes) {
-  const { points, series } = buildChartData(rows, spec, columnTypes);
-  const thin = (list) => {
-    const step = Math.ceil(list.length / PREVIEW_POINTS);
+  const { points, series, axes } = buildChartData(rows, spec, columnTypes);
+  const thin = (list, most = PREVIEW_POINTS) => {
+    const step = Math.ceil(list.length / most);
     return list.filter((_, index) => index % step === 0);
   };
   return {
     spec,
-    points: spec.type === "scatter" ? [] : thin(points),
+    // A 3D cloud needs a few more dots than a line to keep its shape.
+    points: spec.type === "scatter" ? [] : thin(points, spec.type === "scatter3d" ? PREVIEW_POINTS * 2 : PREVIEW_POINTS),
     series: series.map((item) => (item.points ? { ...item, points: thin(item.points) } : item)),
+    ...(axes ? { axes } : {}),
   };
 }
 

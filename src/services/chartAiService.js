@@ -6,10 +6,18 @@ import { getSessionToken } from "./AuthService";
  *
  * `request` is what the user typed, `history` is the recent conversation and
  * `currentChart` is the chart on screen, so "only show 2015" makes sense.
- * Returns { message, charts, suggestions }.
+ * Returns { message, charts, analyses, suggestions }.
  */
 export const askSignal = ({ profile, request, history, currentChart }) =>
   post("/api/chat", { profile, request, history, currentChart });
+
+// Step 2: `results` are analyses the browser ran, [{ id, spec, result }].
+// Returns { claims, removed, suggestions }, every finding citing result ids.
+export const askAnalyst = ({ profile, request, history, results }) =>
+  post("/api/answer", { profile, request, history, results });
+
+// Returns { title, summary, sections, removed } for the Report tab.
+export const askForReport = ({ profile, results }) => post("/api/report", { profile, results });
 
 async function post(url, body) {
   let response;

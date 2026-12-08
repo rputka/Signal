@@ -27,6 +27,7 @@ classDiagram
     +Array~Message~ messages
     +Array~Chart~ charts
     +Object preview
+    +Object report
     +Date createdAt
     +Date updatedAt
   }
@@ -77,9 +78,10 @@ classDiagram
 | Dataset | columnTypes | Object | `{ column: "number" \| "date" \| "string" }` |
 | Dataset | rowCount | Number | Number of DataRecords |
 | Dataset | owner | Pointer&lt;User&gt; | Account the dataset is saved to |
-| Dataset | messages | Array | The conversation (last 80 messages) |
+| Dataset | messages | Array | The conversation (last 80 messages), with each answer's analyses and cited claims |
 | Dataset | charts | Array | Chart definitions, each with `saved: true \| false` |
 | Dataset | preview | Object | A small set of points for the Projects page picture |
+| Dataset | report | Object | The latest report: title, cited findings, chart definitions and the analysis results they cite |
 | DataRecord | dataset | Pointer&lt;Dataset&gt; | Owning dataset |
 | DataRecord | rowIndex | Number | Original row order |
 | DataRecord | values | Object | The row's cells, any keys |

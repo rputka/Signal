@@ -10,6 +10,13 @@ const PATHS = {
   ideas: "M3 3h14v6H3zM3 12h6v5H3zM12 12h5v5h-5z",
   save: "M6 3h8v14l-4-3.4L6 17z",
   trash: "M4 6h12M8 6V4h4v2M6 6l.7 11h6.6L14 6",
+  cube: "M10 2.5l6.5 3.75v7.5L10 17.5l-6.5-3.75v-7.5zM10 10l6.5-3.75M10 10v7.5M10 10L3.5 6.25",
+  flag: "M5 17V3M5 3.5h9.5l-2.2 3.5 2.2 3.5H5",
+  report: "M5 2.5h10v15H5zM8 6.5h4M8 9.5h4M8 12.5h2.5",
+  evidence: "M8.5 3a5.5 5.5 0 1 0 0 11 5.5 5.5 0 1 0 0-11zM12.4 12.4L17 17",
+  close: "M5 5l10 10M15 5L5 15",
+  print: "M6 7.5V3h8v4.5M6 14H3.5V7.5h13V14H14M6 11.5h8V17H6z",
+  stats: "M14.5 4h-9l5 6-5 6h9",
 };
 
 export function Icon({ name, size = 20 }) {

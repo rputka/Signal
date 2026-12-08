@@ -8,6 +8,10 @@ import { count } from "../services/conversationService";
 import { useDatasetUpload } from "../hooks/useDatasetUpload";
 import { useWorkspace } from "../hooks/useWorkspace";
 
+import { EvidenceView } from "../components/analysis/EvidenceView.jsx";
+import { ExploreView } from "../components/analysis/ExploreView.jsx";
+import { OutliersView } from "../components/analysis/OutliersView.jsx";
+import { ReportView } from "../components/analysis/ReportView.jsx";
 import { Composer } from "../components/chat/Composer.jsx";
 import { Conversation } from "../components/chat/Conversation.jsx";
 import { ChartView, IdeasView, SavedView } from "../components/charts/ChartViews.jsx";
@@ -23,6 +27,9 @@ const TABS = [
   ["ideas", "Ideas", "ideas"],
   ["saved", "Saved", "save"],
   ["data", "Data", "table"],
+  ["explore", "Explore", "cube"],
+  ["outliers", "Outliers", "flag"],
+  ["report", "Report", "report"],
 ];
 
 // Route "/datasets/:datasetId". Keying the loader by the id gives each dataset a
@@ -82,8 +89,10 @@ function Workspace({ dataset, rows }) {
   const { upload, status, error: uploadError, isUploading } = useDatasetUpload();
   useFirstRequest(work.send);
 
-  const { view, activeChart } = work;
+  const { view, activeChart, outliers } = work;
   const shared = { rows, columnTypes, onOpenChart: work.openChart, onToggleSave: work.toggleSave };
+  // Evidence only gets a tab once a finding's source has been opened.
+  const tabs = work.evidence ? [...TABS, ["evidence", "Evidence", "evidence"]] : TABS;
 
   return (
     <div className="workspace">
@@ -94,10 +103,12 @@ function Workspace({ dataset, rows }) {
           messages={work.messages}
           charts={work.charts}
           rowLabel={`${count(rows.length, "row")}, ${count(columns.length, "column")}`}
-          isThinking={work.isThinking}
+          thinking={work.thinking}
           error={work.error}
           openMessageId={work.openMessageId}
+          evidence={view === "evidence" ? work.evidence : null}
           onOpen={work.openMessage}
+          onCite={work.openEvidence}
           onSuggest={work.send}
           onRetry={work.retry}
         />
@@ -107,7 +118,7 @@ function Workspace({ dataset, rows }) {
         {work.saveError && <StatusMessage type="error">{work.saveError}</StatusMessage>}
 
         <Composer
-          placeholder="Describe a chart"
+          placeholder="Ask a question or describe a chart"
           disabled={work.isThinking || isUploading}
           onFile={upload}
           onSend={work.send}
@@ -117,7 +128,7 @@ function Workspace({ dataset, rows }) {
       <main className="workspace-main">
         <div className="toolbar">
           <div className="tabs" role="tablist" aria-label="Workspace">
-            {TABS.map(([name, label, icon]) => (
+            {tabs.map(([name, label, icon]) => (
               <button
                 key={name}
                 type="button"
@@ -128,6 +139,7 @@ function Workspace({ dataset, rows }) {
               >
                 <Icon name={icon} size={18} />
                 {label}
+                {name === "outliers" && outliers.flaggedCount > 0 && <span className="badge">{outliers.flaggedCount}</span>}
               </button>
             ))}
           </div>
@@ -145,7 +157,44 @@ function Workspace({ dataset, rows }) {
           <IdeasView charts={work.ideas} isThinking={work.isThinking} onRecommend={() => work.send(RECOMMEND)} {...shared} />
         )}
         {view === "saved" && <SavedView charts={work.savedCharts} {...shared} />}
-        {view === "data" && <DataView dataset={dataset} rows={rows} columns={columns} columnTypes={columnTypes} />}
+        {view === "data" && <DataView dataset={dataset} rows={rows} columns={columns} columnTypes={columnTypes} outliers={outliers} />}
+        {view === "explore" && (
+          <ExploreView rows={rows} columns={columns} columnTypes={columnTypes} outliers={outliers} onAddChart={work.addChart} />
+        )}
+        {view === "outliers" && (
+          <OutliersView
+            outliers={outliers}
+            rows={rows}
+            columns={columns}
+            columnTypes={columnTypes}
+            isThinking={work.isThinking}
+            onAsk={work.send}
+          />
+        )}
+        {view === "report" && (
+          <ReportView
+            report={work.report}
+            dataset={dataset}
+            rows={rows}
+            columnTypes={columnTypes}
+            isThinking={work.isThinking}
+            error={work.reportError}
+            evidence={work.evidence}
+            onGenerate={work.generateReport}
+            onCite={work.openEvidence}
+          />
+        )}
+        {view === "evidence" && (
+          <EvidenceView
+            evidence={work.evidence}
+            messages={work.messages}
+            charts={work.charts}
+            report={work.report}
+            rows={rows}
+            columnTypes={columnTypes}
+            onCite={work.openEvidence}
+          />
+        )}
       </main>
     </div>
   );

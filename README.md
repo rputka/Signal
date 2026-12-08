@@ -1,8 +1,8 @@
 # Signal
 
-Upload a dataset, describe what you want to see, and Signal draws it.
+Upload a dataset, ask what you want to know, and Signal draws it, runs the statistics, and shows where every number came from.
 
-Signal works with any structured data. AI chooses the chart, and Signal calculates every number from your rows.
+Signal works with any structured data. AI chooses the chart or the analysis, and Signal calculates every number from your rows.
 
 ![Signal's workspace: a conversation on the left and a chart on the right](docs/screenshot.png)
 
@@ -30,6 +30,47 @@ Open the address Vite prints. `npm run dev` starts the website and the Express s
 | `OPENAI_MODEL` (optional) | Any OpenAI model with Structured Outputs | Only the Express server |
 
 Other scripts: `npm test`, `npm run lint`, `npm run build`, and `npm start` to serve the built app.
+
+## Feature 7: The Analyst
+
+| User story | Where to see it | Main code |
+|---|---|---|
+| See relationships across many variables in 3D | Explore tab (2D, 3D or all columns), or ask for a 3D chart | `ExploreView.jsx`, `Scene.jsx`, `Chart3D.jsx`, `buildProjection()` |
+| The AI runs real statistics when answering | Ask a question, such as "does wind predict temp_max?" | `analysisService.js`, `statisticsService.js`, `server/analystAi.js` |
+| Flag records that don't fit the pattern | Outliers tab, and flags in the Data tab | `outlierService.js` |
+| Generate a shareable report of key findings | Report tab, then Print or save as PDF | `reportService.js`, `ReportView.jsx` |
+| Every claim links to the analysis and data behind it | Numbered markers after each finding open the Evidence tab | `shared/claimCheck.js`, `EvidenceView.jsx` |
+
+### Try it
+
+1. Open the Seattle weather sample and ask "Does wind predict temp_max once you account for temp_min?"
+2. Click a numbered marker in the answer. The Evidence tab shows the regression, every number it produced, and the rows it used.
+3. Open **Outliers** to see the 13 days that stand out, and why.
+4. Open **Explore** and plot temp_max against temp_min in **2D**: the trend line, correlation and R² update as you change columns or filter to one kind of weather. Switch to **3D** to add a third column, or **All columns** to see every number column at once. **Add to saved charts** keeps the plot.
+5. Ask "show temp_min, temp_max and wind in 3D". The AI picks a 3D scatter chart, which you can turn and save like any other chart.
+6. Open **Report**, click **Write a report**, then **Print or save as PDF**.
+
+### How an answer is made
+
+1. The AI reads the question and a summary of the dataset, and returns chart and analysis definitions (`shared/analysisSpec.js`). The server checks them against the real columns.
+2. The browser runs each analysis on every row: summary statistics, Pearson or Spearman correlation, least-squares regression, or an outlier check.
+3. The AI writes the answer from the results, as a list of claims. Each finding must cite the results it uses by id.
+4. The server checks every number in every finding against the results it cites (`shared/claimCheck.js`). Wrong claims go back to the AI once, and any that are still wrong are left out, with a note saying so.
+
+### Design decisions
+
+- **The AI still never does the math.** It picks which analysis to run, and writes about the results. A finding with a number that isn't in its cited result never reaches the user.
+- **Evidence is recalculated, not just stored.** Opening a source runs the analysis again from the rows on screen and says whether the numbers match.
+- **Outliers are robust.** Single values use the median and median absolute deviation (Iglewicz and Hoaglin's robust z-score above 3.5), so extreme values can't hide each other. Rows are also checked as a whole with the Mahalanobis distance (p < 0.001). Skewed columns that can't go below zero are compared on a log scale, so ordinary rainy days aren't flagged as errors.
+- **Explore is yours, not the AI's.** It plots and measures exactly the columns and rows you pick, with no AI call. Its statistics come from the same `statisticsService` the AI analyst uses.
+- **No new dependencies.** The statistics and the 3D view are plain JavaScript and canvas.
+- **Reports stay private.** A report is saved with its dataset and shared by printing or saving a PDF.
+
+### Limits
+
+- Regression takes up to 5 predictors. Correlation and summaries take up to 8 columns, and the outlier check up to 12.
+- Explore's "All columns" mode needs at least 3 number columns, and leaves out rows with a blank in any of them.
+- Saved charts don't keep Explore's dot size or number-based colors; they color by text columns only.
 
 ## Feature 6: Uploads and AI Charts (Student A)
 
@@ -79,16 +120,16 @@ Other scripts: `npm test`, `npm run lint`, `npm run build`, and `npm start` to s
 ## Architecture
 
 ```
-server/            Express: session check, OpenAI request, answer checking
-shared/            Chart definition rules used by both the server and the browser
+server/            Express: session check, OpenAI requests, answer and claim checking
+shared/            Chart and analysis definitions, and claim checking, used by both the server and the browser
 src/
   config/          Parse setup
   models/          Every Parse query
-  services/        Importing, types, chart math, AI calls (no React)
+  services/        Importing, types, chart math, statistics, outliers, AI calls (no React)
   hooks/           Upload and workspace state
-  components/      auth, chat, charts, datasets, layout
+  components/      analysis, auth, chat, charts, datasets, layout
   pages/           One component per route
-tests/             Importing, chart math and the server
+tests/             Importing, chart math, statistics, claim checking and the server
 ```
 
 See [docs/uml.md](docs/uml.md) for the data model and [docs/component-tree.md](docs/component-tree.md) for the component tree and request flow.

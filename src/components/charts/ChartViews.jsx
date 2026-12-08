@@ -11,7 +11,7 @@ import { DatasetChart } from "./DatasetChart.jsx";
  */
 
 // Calculates a chart's numbers once and draws it, or says why it can't.
-function ChartStage({ chart, rows, columnTypes, showNotes = false }) {
+export function ChartStage({ chart, rows, columnTypes, showNotes = false }) {
   const result = useMemo(() => {
     try {
       return { data: buildChartData(rows, chart, columnTypes) };
@@ -122,7 +122,7 @@ export function SavedView({ charts, rows, columnTypes, onOpenChart, onToggleSave
   );
 }
 
-function EmptyView({ title, text, children }) {
+export function EmptyView({ title, text, children }) {
   return (
     <section className="view view-empty">
       <h1>{title}</h1>

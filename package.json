@@ -1,7 +1,7 @@
 {
   "name": "signal",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -P -n web,api \"vite {@}\" \"node --watch server/index.js\" --",

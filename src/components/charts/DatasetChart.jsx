@@ -19,7 +19,8 @@ import {
 } from "recharts";
 
 import { formatX, shortNumber, valueLabel } from "../../services/chartDataService";
-import { dateTicks, rangeColor } from "./chartStyle";
+import { Chart3D } from "./Chart3D.jsx";
+import { CHART_COLORS, dateTicks, rangeColor } from "./chartStyle";
 
 /*
  * Draws one chart with Recharts. It does no math: `spec` says what kind of
@@ -27,13 +28,16 @@ import { dateTicks, rangeColor } from "./chartStyle";
  *
  * `compact` is the small, axis-free picture on the Projects page.
  */
-const COLORS = ["#0d5c4b", "#e9a21b", "#6f9bd1", "#c4401c", "#10211c", "#68aa80", "#8d6fb0", "#7d8b86"];
+const COLORS = CHART_COLORS;
 const HIGHLIGHT = "#e9a21b";
 const INK = "#10211c";
 const TICK = { fill: "#55645f", fontSize: 13 };
 const GRID = "#d6ddda";
 
 export function DatasetChart({ spec, data, compact = false }) {
+  // Recharts only draws in 2D, so 3D charts have their own canvas.
+  if (spec.type === "scatter3d") return <Chart3D spec={spec} data={data} compact={compact} />;
+
   const draw = { pie: drawPie, scatter: drawScatter, range: drawRange, line: drawLine }[spec.type] || drawBar;
 
   return (

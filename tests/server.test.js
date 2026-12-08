@@ -7,13 +7,16 @@ const chart = {
   type: "bar", title: "Amount by region", reason: "Compares regions", x: "region", y: "amount", low: null,
   aggregate: "sum", groupBy: null, dateUnit: null, filters: [], sort: "value_desc", limit: null,
 };
-const reply = (charts) => ({ output_text: JSON.stringify({ message: "Here it is.", charts, suggestions: ["a", "b", "c"] }) });
+const reply = (charts, analyses = []) => ({ output_text: JSON.stringify({ message: "Here it is.", charts, analyses, suggestions: ["a", "b", "c"] }) });
+const analysis = { type: "describe", title: "Amounts", columns: ["amount"], y: null, method: null, groupBy: null, filters: [] };
+const results = [{ id: "A1", spec: analysis, result: { type: "describe", columns: [{ column: "amount", mean: 42.5, count: 3 }] } }];
+const answer = (claims) => ({ output_text: JSON.stringify({ claims, suggestions: ["x", "y"] }) });
 
 let server;
 afterEach(() => server?.close());
 
 // Runs the real server on a free port with a stand-in for OpenAI.
-async function post({ create, body = { profile, request: "amount by region" }, token = "good", hasKey = true }) {
+async function post({ create, body = { profile, request: "amount by region" }, token = "good", hasKey = true, path = "/api/chat" }) {
   const app = createApp({
     client: hasKey ? { responses: { create } } : null,
     model: "gpt-5.4-mini",
@@ -22,7 +25,7 @@ async function post({ create, body = { profile, request: "amount by region" }, t
   await new Promise((resolve) => {
     server = app.listen(0, "127.0.0.1", resolve);
   });
-  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/chat`, {
+  const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
@@ -67,5 +70,55 @@ describe("POST /api/chat", () => {
 
   it("refuses malformed requests", async () => {
     expect((await post({ create: vi.fn(), body: { request: "hi" } })).status).toBe(400);
+  });
+});
+
+describe("analyses and cited answers", () => {
+  it("asks the model to fix an analysis that can't run", async () => {
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce(reply([], [{ ...analysis, type: "correlation", method: "pearson" }]))
+      .mockResolvedValueOnce(reply([], [analysis]));
+    const result = await post({ create });
+    expect(result.body.analyses).toEqual([analysis]);
+    expect(create.mock.calls[1][0].input.at(-1).content).toContain("at least 2 columns");
+  });
+
+  it("returns findings whose numbers match their sources", async () => {
+    const claims = [{ kind: "finding", text: "Amounts average 42.5.", sources: ["A1"] }];
+    const create = vi.fn().mockResolvedValue(answer(claims));
+    const result = await post({ create, path: "/api/answer", body: { profile, request: "typical amount?", results } });
+    expect(result.body).toMatchObject({ claims, removed: 0 });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries, then removes, a finding with an invented number", async () => {
+    const good = { kind: "finding", text: "Amounts average 42.5.", sources: ["A1"] };
+    const invented = { kind: "finding", text: "Amounts grew 12% last year.", sources: ["A1"] };
+    const create = vi.fn().mockResolvedValue(answer([good, invented]));
+    const result = await post({ create, path: "/api/answer", body: { profile, request: "typical amount?", results } });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1][0].input.at(-1).content).toContain("12%");
+    expect(result.body).toMatchObject({ claims: [good], removed: 1 });
+  });
+
+  it("writes a report and drops charts and sections that don't check out", async () => {
+    const finding = { kind: "finding", text: "Amounts average 42.5.", sources: ["A1"] };
+    const report = {
+      title: "Sales",
+      summary: [finding],
+      sections: [
+        { heading: "Typical sale", claims: [finding], chart },
+        { heading: "Made up", claims: [{ kind: "finding", text: "Up 90%.", sources: ["A1"] }], chart: { ...chart, y: "profit" } },
+      ],
+    };
+    const create = vi.fn().mockResolvedValue({ output_text: JSON.stringify(report) });
+    const result = await post({ create, path: "/api/report", body: { profile, results } });
+    expect(result.body.sections).toEqual([{ heading: "Typical sale", claims: [finding], chart }]);
+  });
+
+  it("refuses results in the wrong shape", async () => {
+    const bad = [{ id: "<script>", spec: {}, result: {} }];
+    expect((await post({ create: vi.fn(), path: "/api/answer", body: { profile, request: "x", results: bad } })).status).toBe(400);
   });
 });

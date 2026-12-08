@@ -1,5 +1,8 @@
 // Small helpers for how charts look. No React and no data math.
 
+// One color per series, in order. Shared by every chart, 2D and 3D.
+export const CHART_COLORS = ["#0d5c4b", "#e9a21b", "#6f9bd1", "#c4401c", "#10211c", "#68aa80", "#8d6fb0", "#7d8b86"];
+
 // Cool to warm. `position` runs from 0 (lowest) to 1 (highest).
 const RAMP = ["#123f5c", "#17756f", "#68aa80", "#e5c04d", "#ea8a1f", "#c4401c"];
 

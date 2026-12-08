@@ -2,6 +2,26 @@
 
 All notable changes to Signal are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-08
+
+### Added
+- Statistics the AI analyst can run on every row: summary statistics (including by group), Pearson and Spearman correlation with p-values, and least-squares linear regression with one or more predictors
+- Two-step answers: the AI chooses analyses, the browser runs them, then the AI writes a cited answer from the results (`/api/answer`)
+- Claim checking: every finding must cite a calculated result, and every number in it must match that result. Wrong claims are retried once, then left out with a note
+- Numbered citation markers on findings, and an Evidence tab showing the analysis, its full results, a fresh recalculation and the rows it used
+- Outlier detection on every dataset: robust z-scores per column (log scale for skewed, non-negative columns) and Mahalanobis distance across columns, each flag with a plain-English reason
+- Outliers tab, flagged rows and a filter in the Data tab, and an outlier count on the tab
+- Explore tab for analysing data by hand: plot any columns in 2D or 3D, or every number column at once through principal component analysis, with color, dot size and a row filter. Live statistics for what is on screen: Pearson and Spearman correlation, the trend line or plane, and R². Any plot can be added to saved charts
+- 3D scatter charts (`scatter3d`): ask the AI for a chart of three number columns and it draws one you can turn, zoom and save
+- Report tab: standard analyses plus an AI write-up with charts and cited findings, a list of every calculation, and print or save as PDF (`/api/report`)
+- Tests for the statistics (checked against Anscombe's quartet and distribution tables), outliers, analyses, claim checking and the new server routes
+
+### Changed
+- The message box asks for "a question or a chart"
+- Datasets save their latest report with the conversation
+- Rows in the Data tab are numbered
+- Tab icons hide on narrower windows so the toolbar stays on one line
+
 ## [0.4.0] - 2026-12-07
 
 ### Added

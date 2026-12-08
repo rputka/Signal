@@ -1,17 +1,19 @@
 import { useEffect, useRef } from "react";
 
+import { analysisName } from "../../services/analysisService";
 import { CHART_NAMES } from "../../services/conversationService";
+import { Claims } from "../analysis/Claims.jsx";
 import { Icon } from "../layout/Icon.jsx";
 import { StatusMessage } from "../layout/StatusMessage.jsx";
 
 // The left side of the workspace: every message, newest at the bottom.
-export function Conversation({ messages, charts, rowLabel, isThinking, error, openMessageId, onOpen, onSuggest, onRetry }) {
+export function Conversation({ messages, charts, rowLabel, thinking, error, openMessageId, evidence, onOpen, onCite, onSuggest, onRetry }) {
   const end = useRef(null);
 
   // Follow the conversation as it grows.
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, isThinking, error]);
+  }, [messages.length, thinking, error]);
 
   return (
     <div className="conversation">
@@ -26,14 +28,16 @@ export function Conversation({ messages, charts, rowLabel, isThinking, error, op
               charts={charts}
               rowLabel={rowLabel}
               isOpen={message.id === openMessageId}
-              isLatest={index === messages.length - 1 && !isThinking}
+              isLatest={index === messages.length - 1 && !thinking}
+              activeSourceId={evidence?.messageId === message.id ? evidence.sourceId : null}
               onOpen={onOpen}
+              onCite={(sourceId) => onCite({ origin: "message", messageId: message.id, sourceId })}
               onSuggest={onSuggest}
             />
           ),
         )}
 
-        {isThinking && <p className="thinking">Choosing a chart</p>}
+        {thinking && <p className="thinking">{thinking}</p>}
 
         {error && (
           <div className="conversation-error">
@@ -63,8 +67,13 @@ function UserMessage({ message }) {
   );
 }
 
-function AssistantMessage({ message, charts, rowLabel, isOpen, isLatest, onOpen, onSuggest }) {
+function AssistantMessage({ message, charts, rowLabel, isOpen, isLatest, activeSourceId, onOpen, onCite, onSuggest }) {
   const shown = (message.chartIds || []).map((id) => charts.find((chart) => chart.id === id)).filter(Boolean);
+  const analyses = message.analyses || [];
+  const titles = Object.fromEntries([
+    ...analyses.map(({ id, spec }) => [id, spec.title]),
+    ...(shown[0] ? [["C1", shown[0].title]] : []),
+  ]);
 
   return (
     <div className="message-assistant">
@@ -79,9 +88,12 @@ function AssistantMessage({ message, charts, rowLabel, isOpen, isLatest, onOpen,
         </ul>
       )}
 
-      <p>
-        {message.text} {message.fact}
-      </p>
+      {(message.text || message.fact) && (
+        <p>
+          {message.text} {message.fact}
+        </p>
+      )}
+      <Claims claims={message.claims} titles={titles} activeSourceId={activeSourceId} onCite={onCite} />
 
       {message.warnings?.map((warning) => (
         <p key={warning} className="warning">
@@ -97,8 +109,17 @@ function AssistantMessage({ message, charts, rowLabel, isOpen, isLatest, onOpen,
           icon="chart"
           title={shown[0].title}
           detail={CHART_NAMES[shown[0].type]}
-          isOpen={isOpen}
+          isOpen={isOpen && !activeSourceId}
           onClick={() => onOpen(message)}
+        />
+      )}
+      {analyses.length > 0 && (
+        <ResultCard
+          icon="stats"
+          title={analyses.length === 1 ? analyses[0].spec.title : `${analyses.length} analyses`}
+          detail={analyses.map(({ spec }) => analysisName(spec)).join(", ")}
+          isOpen={Boolean(activeSourceId?.startsWith("A"))}
+          onClick={() => onCite(analyses[0].id)}
         />
       )}
       {message.kind === "ideas" && shown.length > 0 && (
@@ -106,7 +127,7 @@ function AssistantMessage({ message, charts, rowLabel, isOpen, isLatest, onOpen,
           icon="ideas"
           title={`${shown.length} charts to try`}
           detail={shown.map((chart) => chart.title).join(", ")}
-          isOpen={isOpen}
+          isOpen={isOpen && !activeSourceId}
           onClick={() => onOpen(message)}
         />
       )}

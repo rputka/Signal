@@ -1,14 +1,21 @@
+import { describeAnalysis } from "./analysisService";
 import { describeChart, describePeak } from "./chartDataService";
 
 /*
  * Builds the messages shown in the conversation. A message is plain JSON so it
  * can be saved with the dataset:
  *
- *   { id, role: "user" | "assistant", text, steps, chartIds, kind, suggestions }
+ *   { id, role: "user" | "assistant", text, steps, chartIds, kind, suggestions,
+ *     analyses, claims }
  *
- * `kind` says what the message opens in the workspace: "data", "chart" or
- * "ideas". The steps list what the app really did, so it is written here from
- * the result and not by the AI.
+ * `kind` says what the message opens in the workspace: "data", "chart",
+ * "ideas" or "analysis". The steps list what the app really did, so it is
+ * written here from the result and not by the AI.
+ *
+ * `analyses` are the calculations behind an answer, [{ id: "A1", spec,
+ * result }], and `claims` are its sentences, [{ kind, text, sources }]. A
+ * source is an analysis id, or "C1" for the message's first chart, so every
+ * finding can open the evidence it came from.
  */
 export const MAX_MESSAGES = 80;
 
@@ -20,6 +27,7 @@ export const CHART_NAMES = {
   range: "Range chart",
   pie: "Pie chart",
   scatter: "Scatter chart",
+  scatter3d: "3D scatter chart",
   histogram: "Histogram",
 };
 
@@ -58,40 +66,76 @@ export function introMessages({ fileName, rows, columns, columnTypes, warnings }
 }
 
 // Turns a reply from the server, plus the numbers the app calculated for its
-// charts, into one assistant message.
-export function replyMessage(reply, charts, results) {
+// charts and analyses, into one assistant message. `answer` is the analyst's
+// cited answer when analyses ran.
+export function replyMessage(reply, charts, results, { analyses = [], answer = null, warnings = [] } = {}) {
   const isSingle = charts.length === 1;
-  const columns = [...new Set(charts.flatMap((chart) => [chart.x, chart.low, chart.y, chart.groupBy]).filter(Boolean))];
+  const columns = [
+    ...new Set([
+      ...charts.flatMap((chart) => [chart.x, chart.low, chart.y, chart.z, chart.groupBy]),
+      ...analyses.flatMap(({ spec }) => [spec.y, ...spec.columns, spec.groupBy]),
+    ].filter(Boolean)),
+  ];
+  const ran = analyses.filter((analysis) => analysis.result);
+
+  // The one calculated sentence about a single chart cites the chart itself.
+  const fact = isSingle && analyses.length === 0 ? describePeak(charts[0], results[0]) : "";
+  const claims = answer ? answer.claims : fact ? [{ kind: "finding", text: fact, sources: ["C1"] }] : [];
+
+  const steps = [];
+  if (columns.length > 0) steps.push(`Used ${columns.length > 4 ? `${columns.slice(0, 3).join(", ")} and more` : joinWords(columns)}`);
+  if (ran.length > 0) {
+    steps.push(`Ran ${joinWords(ran.map(({ spec }) => spec.title.toLowerCase()))} on ${count(ran[0].result.rowCount, "row")}`);
+    if (answer) steps.push("Checked every number against the results");
+  } else if (charts.length > 0) {
+    steps.push(isSingle ? `Read ${count(results[0].rowCount, "row")}` : `Checked ${charts.length} charts against your data`);
+  }
 
   return assistantMessage({
-    kind: charts.length === 0 ? "message" : isSingle ? "chart" : "ideas",
-    text: reply.message,
-    fact: isSingle ? describePeak(charts[0], results[0]) : "",
-    steps:
-      charts.length === 0
-        ? []
-        : [
-            `Used ${columns.length > 4 ? `${columns.slice(0, 3).join(", ")} and more` : joinWords(columns)}`,
-            isSingle ? `Read ${count(results[0].rowCount, "row")}` : `Checked ${charts.length} charts against your data`,
-          ],
+    kind: charts.length === 0 ? (analyses.length > 0 ? "analysis" : "message") : isSingle ? "chart" : "ideas",
+    text: answer ? "" : reply.message,
+    claims,
+    analyses,
+    steps,
+    warnings,
     chartIds: charts.map((chart) => chart.id),
-    suggestions: reply.suggestions,
+    suggestions: answer?.suggestions?.length ? answer.suggestions : reply.suggestions,
   });
+}
+
+// Numbers each source in the order a message first cites it, so markers read
+// 1, 2, 3 from top to bottom.
+export function citationNumbers(claims = []) {
+  const numbers = new Map();
+  for (const claim of claims) for (const source of claim.sources || []) if (!numbers.has(source)) numbers.set(source, numbers.size + 1);
+  return numbers;
+}
+
+// The words of a message, for history and for search: its text, or its claims.
+export function messageText(message) {
+  return [message.text, message.fact, ...(message.claims || []).map((claim) => claim.text)].filter(Boolean).join(" ");
 }
 
 // What the server gets for context: only the words, plus what each chart showed.
 export function toHistory(messages, charts) {
   return messages
-    .filter((message) => message.text)
+    .filter((message) => messageText(message))
     .slice(-8)
     .map((message) => {
       const shown = (message.chartIds || [])
         .map((id) => charts.find((chart) => chart.id === id))
         .filter(Boolean)
         .map((chart) => `${chart.title}: ${describeChart(chart)}`);
+      const ran = (message.analyses || []).map(({ spec }) => `${spec.title}: ${describeAnalysis(spec)}`);
       return {
         role: message.role,
-        text: shown.length > 0 ? `${message.text}\n[Charts shown: ${shown.join("; ")}]` : message.text,
+        text: [
+          messageText(message),
+          shown.length > 0 && `[Charts shown: ${shown.join("; ")}]`,
+          ran.length > 0 && `[Analyses run: ${ran.join("; ")}]`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
       };
     });
 }
