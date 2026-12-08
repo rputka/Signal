@@ -1,19 +1,25 @@
-/* Global reset. Signal's visual system (colors, type, layout) lives in App.css. */
-
+/* Page basics. Everything else is in App.css. */
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
 
-html,
 body {
   margin: 0;
-  min-height: 100%;
 }
 
-body {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
+button,
+input {
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+h1,
+h2,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
 }

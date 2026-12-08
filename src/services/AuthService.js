@@ -22,3 +22,6 @@ export const logout = () => Parse.User.logOut();
 // Parse keeps the current user in localStorage, so this survives a refresh.
 export const getCurrentUser = () =>
   isParseConfigured ? Parse.User.current() : null;
+
+// Sent to the Express server so it can check who is asking.
+export const getSessionToken = () => getCurrentUser()?.getSessionToken() || "";

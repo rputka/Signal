@@ -5,6 +5,7 @@
  * Parse, so they work for any structured dataset. Database access lives in
  * src/models; this file is only math and column inspection.
  */
+import { parseDate } from "./columnTypeService";
 
 // Returns every column name that appears in the dataset, in first-seen order.
 export function getColumns(rows) {
@@ -21,7 +22,7 @@ export function getColumns(rows) {
   return columns;
 }
 
-// Labels each column "number" or "string" by checking every non-empty value,
+// Labels each column "number", "date" or "string" by checking every non-empty value,
 // not just the first row, so one odd row cannot mislabel a column.
 export function getColumnTypes(rows) {
   const types = {};
@@ -35,7 +36,9 @@ export function getColumnTypes(rows) {
       values.length > 0 &&
       values.every((value) => typeof value === "number" && Number.isFinite(value));
 
-    types[column] = allNumbers ? "number" : "string";
+    const allDates = values.length > 0 && values.every((value) => parseDate(value) !== null);
+
+    types[column] = allNumbers ? "number" : allDates ? "date" : "string";
   }
 
   return types;
@@ -103,5 +106,4 @@ export function formatNumber(value) {
   return value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
-// TODO (future work): correlation between two numeric columns, grouping by a
-// text column, and CSV parsing for user uploads.
+// TODO (future work): correlation between two numeric columns.

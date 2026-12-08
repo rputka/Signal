@@ -1,5 +1,5 @@
 import Parse, { assertParseConfigured } from "../config/parse";
-import { datasetPointer } from "./DatasetModel";
+import { datasetPointer, privateTo } from "./DatasetModel";
 
 /*
  * DataRecord Parse model.
@@ -19,38 +19,69 @@ import { datasetPointer } from "./DatasetModel";
  */
 export const DataRecord = Parse.Object.extend("DataRecord");
 
-// Parse returns at most 100 objects by default; raise it for small datasets.
-// TODO (future work): paginate with skip() once uploaded datasets get large.
-const MAX_RECORDS = 1000;
+// Parse returns at most 1,000 objects per request, so reads go page by page.
+const PAGE_SIZE = 1000;
+
+// Rows are saved in small batches, which also lets the UI show progress.
+const BATCH_SIZE = 50;
+
+function recordsQuery(datasetId) {
+  const query = new Parse.Query(DataRecord);
+  query.equalTo("dataset", datasetPointer(datasetId));
+  query.limit(PAGE_SIZE);
+  return query;
+}
 
 // READ: all rows that belong to one dataset, in their original order.
 // Returns plain row objects, ready for the analysis components.
 export async function getRecordsForDataset(datasetId) {
   assertParseConfigured();
 
-  const query = new Parse.Query(DataRecord);
-  query.equalTo("dataset", datasetPointer(datasetId));
-  query.ascending("rowIndex");
-  query.limit(MAX_RECORDS);
+  const rows = [];
+  let page;
 
-  const results = await query.find();
-  return results.map((record) => record.get("values"));
+  do {
+    const query = recordsQuery(datasetId);
+    query.ascending("rowIndex");
+    query.skip(rows.length);
+
+    page = await query.find();
+    rows.push(...page.map((record) => record.get("values")));
+  } while (page.length === PAGE_SIZE);
+
+  return rows;
 }
 
-// CREATE: saves many rows for a dataset in one batched request.
-// `dataset` is the saved Parse object returned by createDataset().
-export async function createDataRecords(dataset, rows) {
+// CREATE: saves many rows for a dataset. `dataset` is the saved Parse object
+// returned by createDataset(). `onProgress` receives the rows saved so far.
+export async function createDataRecords(dataset, rows, onProgress = () => {}) {
   assertParseConfigured();
 
+  const acl = privateTo(Parse.User.current());
   const records = rows.map((values, index) => {
     const record = new DataRecord();
 
     record.set("dataset", dataset);
     record.set("rowIndex", index);
     record.set("values", values);
+    record.setACL(acl);
 
     return record;
   });
 
-  return Parse.Object.saveAll(records);
+  for (let start = 0; start < records.length; start += BATCH_SIZE) {
+    const batch = records.slice(start, start + BATCH_SIZE);
+    await Parse.Object.saveAll(batch, { batchSize: BATCH_SIZE });
+    onProgress(start + batch.length);
+  }
+}
+
+// DELETE: every row of a dataset, one page at a time until none are left.
+export async function deleteRecordsForDataset(datasetId) {
+  let page;
+
+  do {
+    page = await recordsQuery(datasetId).find();
+    if (page.length > 0) await Parse.Object.destroyAll(page, { batchSize: BATCH_SIZE });
+  } while (page.length === PAGE_SIZE);
 }

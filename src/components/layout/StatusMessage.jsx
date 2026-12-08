@@ -1,13 +1,9 @@
-// Shared loading / error banner so every page handles async states the same way.
-export function StatusMessage({ type = "loading", children }) {
-  if (type === "error") {
-    return <section className="error-message">{children}</section>;
-  }
-
+// One-line message for loading, errors and notes. Errors are announced to
+// screen readers as soon as they appear.
+export function StatusMessage({ type = "info", children }) {
   return (
-    <section className="status-message">
-      <span className="status-dot"></span>
+    <p className={`status status-${type}`} role={type === "error" ? "alert" : "status"}>
       {children}
-    </section>
+    </p>
   );
 }

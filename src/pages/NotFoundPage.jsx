@@ -1,14 +1,13 @@
 import { Link } from "react-router-dom";
 
-// Catch-all route for any URL that does not match a defined path.
+// Route "*": shown for any address the app doesn't have.
 export default function NotFoundPage() {
   return (
-    <section className="content-page">
-      <p className="eyebrow">404</p>
+    <main className="sheet">
       <h1>Page not found</h1>
       <p>
-        That page does not exist. <Link to="/">Go back to your datasets.</Link>
+        There’s nothing at this address. <Link to="/">Back to projects</Link>
       </p>
-    </section>
+    </main>
   );
 }
